@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <div class="bg-grid"></div>
@@ -55,7 +55,7 @@
         <!-- bg arc -->
         <path d="M 20 90 A 60 60 0 1 1 140 90" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="12" stroke-linecap="round"/>
         <!-- risk arc: 73% of semicircle ~= 263deg worth, start from 180deg -->
-        <path d="M 20 90 A 60 60 0 1 1 140 90" fill="none" stroke="url(#riskGrad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="235 75" style="filter:drop-shadow(0 0 8px rgba(255,45,85,0.6))"/>
+        <path id="dashboard-risk-arc" d="M 20 90 A 60 60 0 1 1 140 90" fill="none" stroke="url(#riskGrad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 100" style="filter:drop-shadow(0 0 8px rgba(255,45,85,0.6))"/>
         <defs>
           <linearGradient id="riskGrad" x1="0" y1="0" x2="1" y2="0">
             <stop offset="0%" stop-color="#ffaa00"/>
@@ -63,36 +63,36 @@
             <stop offset="100%" stop-color="#ff2d55"/>
           </linearGradient>
         </defs>
-        <text x="80" y="75" text-anchor="middle" fill="#ff2d55" font-family="JetBrains Mono,monospace" font-size="28" font-weight="700">73</text>
+        <text id="dashboard-risk-score" x="80" y="75" text-anchor="middle" fill="#ff2d55" font-family="JetBrains Mono,monospace" font-size="28" font-weight="700">0</text>
         <text x="80" y="93" text-anchor="middle" fill="#4a5a78" font-family="JetBrains Mono,monospace" font-size="11">/ 100</text>
       </svg>
-      <div class="gauge-tag">⚠ High Risk</div>
-      <div class="gauge-trend">↑ +4 from last week</div>
+      <div id="dashboard-risk-label" class="gauge-tag">LOW RISK</div>
+      <div id="dashboard-risk-trend" class="gauge-trend">Waiting for live data</div>
     </div>
     <div class="stat-cards">
       <div class="stat-card cyan">
         <div class="stat-icon cyan">🔌</div>
-        <div class="stat-num cyan">24</div>
+        <div id="dashboard-connected-tools" class="stat-num cyan">0</div>
         <div class="stat-label">Connected Tools</div>
-        <div class="stat-change" style="color:var(--cyan)">+2 this week</div>
+        <div id="dashboard-revoked-tools" class="stat-change" style="color:var(--cyan)">0 revoked</div>
       </div>
       <div class="stat-card red">
         <div class="stat-icon red">☣</div>
-        <div class="stat-num red">3</div>
+        <div id="dashboard-critical-tools" class="stat-num red">0</div>
         <div class="stat-label">Critical Risk Tools</div>
-        <div class="stat-change" style="color:var(--red)">↑ +1 new</div>
+        <div id="dashboard-critical-resolved" class="stat-change" style="color:var(--red)">0 critical alerts resolved</div>
       </div>
       <div class="stat-card amber">
         <div class="stat-icon amber">🔔</div>
-        <div class="stat-num amber">7</div>
+        <div class="stat-num amber" id="dashboard-active-alerts">0</div>
         <div class="stat-label">Active Alerts</div>
-        <div class="stat-change" style="color:var(--amber)">3 unresolved</div>
+        <div class="stat-change" id="dashboard-resolved-alerts" style="color:var(--amber)">0 resolved</div>
       </div>
       <div class="stat-card green">
         <div class="stat-icon green">🛡</div>
-        <div class="stat-num green">12</div>
+        <div id="dashboard-systems-protected" class="stat-num green">0</div>
         <div class="stat-label">Systems Protected</div>
-        <div class="stat-change" style="color:var(--green)">100% coverage</div>
+        <div class="stat-change" style="color:var(--green)">Unique connected systems</div>
       </div>
     </div>
   </div>
@@ -108,28 +108,9 @@
     <div class="panel">
       <div class="panel-header">
         <span class="panel-title">Recent Alerts</span>
-        <span class="panel-badge red">7 Active</span>
+        <span id="dashboard-recent-alerts-count" class="panel-badge red">0 Active</span>
       </div>
-      <div class="alert-item">
-        <div class="alert-sev critical"></div>
-        <div><div class="alert-title">Zapier — Excessive scope escalation</div><div class="alert-meta">CRITICAL · 4 min ago</div></div>
-      </div>
-      <div class="alert-item">
-        <div class="alert-sev critical"></div>
-        <div><div class="alert-title">GitHub Copilot — Token exfiltration attempt</div><div class="alert-meta">CRITICAL · 12 min ago</div></div>
-      </div>
-      <div class="alert-item">
-        <div class="alert-sev high"></div>
-        <div><div class="alert-title">Notion AI — Unexpected API burst</div><div class="alert-meta">HIGH · 1 hr ago</div></div>
-      </div>
-      <div class="alert-item">
-        <div class="alert-sev high"></div>
-        <div><div class="alert-title">Linear — Cross-org data leak</div><div class="alert-meta">HIGH · 2 hr ago</div></div>
-      </div>
-      <div class="alert-item">
-        <div class="alert-sev medium"></div>
-        <div><div class="alert-title">Slack Bot — Unusual webhook trigger</div><div class="alert-meta">MEDIUM · 3 hr ago</div></div>
-      </div>
+      <div id="dashboard-recent-alerts"></div>
     </div>
   </div>
 
@@ -142,13 +123,7 @@
       <thead><tr>
         <th>Tool</th><th>Permission Scope</th><th>Risk Score</th><th>Connections</th><th>Action</th>
       </tr></thead>
-      <tbody>
-        <tr><td><div class="tool-name-cell"><div class="tool-icon" style="background:rgba(255,45,85,0.1);font-size:16px;">⚡</div>Zapier</div></td><td><span class="scope-badge">admin:all · write:org</span></td><td><div class="risk-bar-wrap"><div class="risk-bar high" style="width:94%"></div></div> <span style="font-family:var(--mono);font-size:11px;color:var(--red);margin-left:6px;">94</span></td><td><span style="font-family:var(--mono);font-size:11px;">14 systems</span></td><td><button class="btn btn-danger" onclick="confirmRevoke('Zapier')">Revoke</button></td></tr>
-        <tr><td><div class="tool-name-cell"><div class="tool-icon" style="background:rgba(255,170,0,0.1);font-size:16px;">🤖</div>GitHub Copilot</div></td><td><span class="scope-badge">repo:all · secrets:read</span></td><td><div class="risk-bar-wrap"><div class="risk-bar high" style="width:88%"></div></div> <span style="font-family:var(--mono);font-size:11px;color:var(--red);margin-left:6px;">88</span></td><td><span style="font-family:var(--mono);font-size:11px;">9 systems</span></td><td><button class="btn btn-danger" onclick="confirmRevoke('GitHub Copilot')">Revoke</button></td></tr>
-        <tr><td><div class="tool-name-cell"><div class="tool-icon" style="background:rgba(255,170,0,0.1);font-size:16px;">📝</div>Notion AI</div></td><td><span class="scope-badge">workspace:read · pages:edit</span></td><td><div class="risk-bar-wrap"><div class="risk-bar medium" style="width:72%"></div></div> <span style="font-family:var(--mono);font-size:11px;color:var(--amber);margin-left:6px;">72</span></td><td><span style="font-family:var(--mono);font-size:11px;">6 systems</span></td><td><button class="btn btn-ghost" onclick="openReview('Notion AI')">Review</button></td></tr>
-        <tr><td><div class="tool-name-cell"><div class="tool-icon" style="background:rgba(0,200,240,0.1);font-size:16px;">🔷</div>Linear</div></td><td><span class="scope-badge">issues:write · teams:read</span></td><td><div class="risk-bar-wrap"><div class="risk-bar medium" style="width:61%"></div></div> <span style="font-family:var(--mono);font-size:11px;color:var(--amber);margin-left:6px;">61</span></td><td><span style="font-family:var(--mono);font-size:11px;">4 systems</span></td><td><button class="btn btn-ghost" onclick="openReview('Linear')">Review</button></td></tr>
-        <tr><td><div class="tool-name-cell"><div class="tool-icon" style="background:rgba(0,240,144,0.1);font-size:16px;">💬</div>Slack Bot</div></td><td><span class="scope-badge">channels:read · messages:write</span></td><td><div class="risk-bar-wrap"><div class="risk-bar low" style="width:38%"></div></div> <span style="font-family:var(--mono);font-size:11px;color:var(--green);margin-left:6px;">38</span></td><td><span style="font-family:var(--mono);font-size:11px;">3 systems</span></td><td><button class="btn btn-ghost" onclick="openReview('Slack Bot')">Review</button></td></tr>
-      </tbody>
+      <tbody id="top-risky-tools"></tbody>
     </table>
   </div>
 </div>
@@ -156,11 +131,11 @@
 <!-- GRAPH PAGE -->
 <div class="page" id="page-graph">
   <div class="graph-stats">
-    <div class="graph-stat"><div class="graph-stat-num">24</div><div class="graph-stat-label">Nodes</div></div>
-    <div class="graph-stat"><div class="graph-stat-num" style="color:var(--red)">3</div><div class="graph-stat-label">Critical</div></div>
-    <div class="graph-stat"><div class="graph-stat-num" style="color:var(--amber)">7</div><div class="graph-stat-label">High Risk</div></div>
-    <div class="graph-stat"><div class="graph-stat-num">47</div><div class="graph-stat-label">Connections</div></div>
-    <div class="graph-stat"><div class="graph-stat-num" style="font-size:13px;color:var(--red)">Zapier→Admin</div><div class="graph-stat-label">Highest Risk Path</div></div>
+    <div class="graph-stat"><div class="graph-stat-num" id="graph-node-count">0</div><div class="graph-stat-label">Nodes</div></div>
+    <div class="graph-stat"><div class="graph-stat-num" id="graph-critical-count" style="color:var(--red)">0</div><div class="graph-stat-label">Critical</div></div>
+    <div class="graph-stat"><div class="graph-stat-num" id="graph-high-risk-count" style="color:var(--amber)">0</div><div class="graph-stat-label">High Risk</div></div>
+    <div class="graph-stat"><div class="graph-stat-num" id="graph-connection-count">0</div><div class="graph-stat-label">Connections</div></div>
+    <div class="graph-stat"><div class="graph-stat-num" id="graph-highest-risk-path" style="font-size:13px;color:var(--red)">—</div><div class="graph-stat-label">Highest Risk Path</div></div>
   </div>
   <div class="graph-layout">
     <div>
@@ -168,23 +143,23 @@
         <div class="filter-title">Filter Graph</div>
         <div class="filter-group">
           <div class="filter-group-label">Risk Level</div>
-          <span class="filter-chip active" onclick="toggleChip(this)"><span class="dot" style="background:var(--red)"></span>Critical</span>
-          <span class="filter-chip active" onclick="toggleChip(this)"><span class="dot" style="background:var(--amber)"></span>High</span>
-          <span class="filter-chip active" onclick="toggleChip(this)"><span class="dot" style="background:var(--cyan)"></span>Medium</span>
-          <span class="filter-chip active" onclick="toggleChip(this)"><span class="dot" style="background:var(--green)"></span>Safe</span>
+          <span class="filter-chip active" data-filter-group="risk" data-filter-value="critical" onclick="toggleChip(this)"><span class="dot" style="background:var(--red)"></span>Critical</span>
+          <span class="filter-chip active" data-filter-group="risk" data-filter-value="high" onclick="toggleChip(this)"><span class="dot" style="background:var(--amber)"></span>High</span>
+          <span class="filter-chip active" data-filter-group="risk" data-filter-value="medium" onclick="toggleChip(this)"><span class="dot" style="background:var(--cyan)"></span>Medium</span>
+          <span class="filter-chip active" data-filter-group="risk" data-filter-value="low" onclick="toggleChip(this)"><span class="dot" style="background:var(--green)"></span>Safe</span>
         </div>
         <div class="filter-group">
           <div class="filter-group-label">Tool Type</div>
-          <span class="filter-chip active" onclick="toggleChip(this)">AI / LLM</span>
-          <span class="filter-chip active" onclick="toggleChip(this)">Productivity</span>
-          <span class="filter-chip active" onclick="toggleChip(this)">Dev Tools</span>
-          <span class="filter-chip active" onclick="toggleChip(this)">Automation</span>
+          <span class="filter-chip active" data-filter-group="type" data-filter-value="ai" onclick="toggleChip(this)">AI / LLM</span>
+          <span class="filter-chip active" data-filter-group="type" data-filter-value="productivity" onclick="toggleChip(this)">Productivity</span>
+          <span class="filter-chip active" data-filter-group="type" data-filter-value="dev" onclick="toggleChip(this)">Dev Tools</span>
+          <span class="filter-chip active" data-filter-group="type" data-filter-value="automation" onclick="toggleChip(this)">Automation</span>
         </div>
         <div class="filter-group">
           <div class="filter-group-label">Permissions</div>
-          <span class="filter-chip" onclick="toggleChip(this)">Admin Scope</span>
-          <span class="filter-chip" onclick="toggleChip(this)">Write Access</span>
-          <span class="filter-chip" onclick="toggleChip(this)">Read Only</span>
+          <span class="filter-chip" data-filter-group="permission" data-filter-value="admin" onclick="toggleChip(this)">Admin Scope</span>
+          <span class="filter-chip" data-filter-group="permission" data-filter-value="write" onclick="toggleChip(this)">Write Access</span>
+          <span class="filter-chip" data-filter-group="permission" data-filter-value="read" onclick="toggleChip(this)">Read Only</span>
         </div>
         <button class="btn btn-ghost" style="width:100%;margin-top:8px;font-size:11px;" onclick="showPage('simulate')">→ Simulate Breach</button>
       </div>
@@ -228,11 +203,11 @@
         </div>
         <div class="form-group">
           <label class="form-label">Attack Vector</label>
-          <select>
-            <option>Token Hijack via OAuth Redirect</option>
-            <option>Scope Elevation Exploit</option>
-            <option>Refresh Token Reuse</option>
-            <option>Supply Chain Injection</option>
+          <select id="breach-vector">
+            <option value="oauth_redirect">Token Hijack via OAuth Redirect</option>
+            <option value="scope_elevation">Scope Elevation Exploit</option>
+            <option value="refresh_token_reuse">Refresh Token Reuse</option>
+            <option value="supply_chain_injection">Supply Chain Injection</option>
           </select>
         </div>
         <button class="btn btn-danger" style="width:100%;padding:10px;font-size:12px;" onclick="runSimulation()">▶ Simulate Breach</button>
@@ -265,14 +240,15 @@
     <div style="display:flex;align-items:center;gap:12px;">
       <span class="panel-title">Security Alerts</span>
       <div class="live-dot"><div class="pulse"></div>LIVE</div>
+      <span id="alerts-tool-counts" class="tool-state-summary" aria-live="polite">0 connected · 0 revoked · 0 total</span>
     </div>
     <div class="filter-tabs">
-      <span class="filter-tab active" onclick="filterAlerts('all',this)">All (9)</span>
-      <span class="filter-tab" onclick="filterAlerts('critical',this)">Critical (2)</span>
-      <span class="filter-tab" onclick="filterAlerts('high',this)">High (3)</span>
-      <span class="filter-tab" onclick="filterAlerts('medium',this)">Medium (2)</span>
-      <span class="filter-tab" onclick="filterAlerts('low',this)">Low (1)</span>
-      <span class="filter-tab" onclick="filterAlerts('resolved',this)">Resolved (2)</span>
+      <span class="filter-tab active" data-alert-filter="all" onclick="filterAlerts('all',this)">All (0)</span>
+      <span class="filter-tab" data-alert-filter="critical" onclick="filterAlerts('critical',this)">Critical (0)</span>
+      <span class="filter-tab" data-alert-filter="high" onclick="filterAlerts('high',this)">High (0)</span>
+      <span class="filter-tab" data-alert-filter="medium" onclick="filterAlerts('medium',this)">Medium (0)</span>
+      <span class="filter-tab" data-alert-filter="low" onclick="filterAlerts('low',this)">Low (0)</span>
+      <span class="filter-tab" data-alert-filter="resolved" onclick="filterAlerts('resolved',this)">Resolved (0)</span>
     </div>
   </div>
   <div id="alerts-list"></div>
@@ -280,6 +256,9 @@
 
 <!-- TOOLS PAGE -->
 <div class="page" id="page-tools">
+  <div class="tool-counts-row">
+    <span id="tools-tool-counts" class="tool-state-summary" aria-live="polite">0 connected · 0 revoked · 0 total</span>
+  </div>
   <div class="tools-header">
     <div class="search-bar"><input type="text" placeholder="Search tools..." oninput="filterTools(this.value)"></div>
     <select style="background:var(--bg4);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:10px;font-family:var(--font);font-size:13px;cursor:pointer;outline:none;">
@@ -295,6 +274,32 @@
 </div>
 
 </div><!-- /app -->
+
+<div id="alert-investigation-modal" class="investigation-modal" aria-hidden="true">
+  <section class="investigation-panel" role="dialog" aria-modal="true" aria-labelledby="investigation-title">
+    <div class="investigation-header">
+      <div>
+        <div id="investigation-eyebrow" class="investigation-eyebrow">ALERT INVESTIGATION</div>
+        <h2 id="investigation-title"></h2>
+      </div>
+      <button id="close-investigation" class="investigation-close" aria-label="Close investigation">&times;</button>
+    </div>
+    <div id="investigation-badges" class="investigation-badges"></div>
+    <p id="investigation-description" class="investigation-description"></p>
+    <div id="investigation-details" class="investigation-details"></div>
+    <div class="investigation-next-steps">
+      <div class="investigation-section-title">Recommended review</div>
+      <ul>
+        <li>Review this tool's permissions and connected systems.</li>
+        <li>Confirm the access and activity are expected and authorized.</li>
+        <li>Address any unnecessary access before resolving the alert.</li>
+      </ul>
+    </div>
+    <div class="investigation-footer">
+      <button id="done-investigation" class="btn btn-ghost">Close</button>
+    </div>
+  </section>
+</div>
 
 <!-- ADD TOOL MODAL -->
 <div id="add-tool-modal" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.7);backdrop-filter:blur(6px);align-items:center;justify-content:center;">
@@ -327,6 +332,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="script.js"></script>
+<script type="module" src="script.js?v=7"></script>
 </body>
 </html>

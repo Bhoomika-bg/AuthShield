@@ -1,9 +1,11 @@
-import { getDashboard, getTools, getGraph, getAlerts, simulateBreach, resolveAlert as resolveAlertApi } from './src/services/api.js';
+import { getDashboard, getTools, getGraph, getAlerts, resetDemo, simulateBreach, resolveAlert as resolveAlertApi, revokeTool as revokeToolApi } from './src/services/api.js?v=3';
 
 let dashboardData = null;
 let toolsData = [];
 let graphData = null;
 let alertsData = [];
+let lastOrgRiskScore = null;
+const localToolIds = new Set();
 
 // Page routing
 function showPage(id) {
@@ -16,34 +18,79 @@ function showPage(id) {
 }
 
 // Graph filter state
-const activeRiskLevels = new Set(['critical', 'high', 'medium', 'safe', 'low']);
-const activeToolTypes = new Set(['ai / llm', 'productivity', 'dev tools', 'automation', 'developer', 'design', 'platform', 'communications', 'development']);
+const activeRiskLevels = new Set(['critical', 'high', 'medium', 'low']);
+const activeToolTypes = new Set(['ai', 'productivity', 'dev', 'automation']);
 const activePerms = new Set();
 
 function toggleChip(el) {
   el.classList.toggle('active');
-  const label = el.textContent.trim().toLowerCase().replace(/\s*[●·]\s*/, '');
-  const group = el.closest('.filter-group');
-  const groupLabel = group ? group.querySelector('.filter-group-label').textContent.toLowerCase() : '';
-  if (groupLabel.includes('risk')) {
-    if (el.classList.contains('active')) activeRiskLevels.add(label); else activeRiskLevels.delete(label);
-  } else if (groupLabel.includes('tool')) {
-    if (el.classList.contains('active')) activeToolTypes.add(label); else activeToolTypes.delete(label);
-  } else {
-    if (el.classList.contains('active')) activePerms.add(label); else activePerms.delete(label);
-  }
+  const activeFilters = {
+    risk: activeRiskLevels,
+    type: activeToolTypes,
+    permission: activePerms,
+  }[el.dataset.filterGroup];
+  if (!activeFilters) return;
+  if (el.classList.contains('active')) activeFilters.add(el.dataset.filterValue);
+  else activeFilters.delete(el.dataset.filterValue);
   applyGraphFilters();
 }
 
+function updateGraphStats(graph) {
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+  const links = Array.isArray(graph.links) ? graph.links : [];
+  const riskScore = node => Number(node.risk_score) || 0;
+  const criticalCount = nodes.filter(node =>
+    (node.risk_label || '').toLowerCase() === 'critical' || riskScore(node) >= 80
+  ).length;
+  const highRiskCount = nodes.filter(node =>
+    (node.risk_label || '').toLowerCase() === 'critical' ||
+    (node.risk_label || '').toLowerCase() === 'high' ||
+    riskScore(node) >= 60
+  ).length;
+  const highestRiskNode = nodes.reduce(
+    (highest, node) => !highest || riskScore(node) > riskScore(highest) ? node : highest,
+    null
+  );
+  const sensitivityRank = { low: 0, medium: 1, high: 2, critical: 3 };
+  const highestRiskLink = highestRiskNode
+    ? links
+      .filter(link => String(link.source) === String(highestRiskNode.id))
+      .sort((a, b) =>
+        (sensitivityRank[(b.sensitivity || '').toLowerCase()] || 0) -
+        (sensitivityRank[(a.sensitivity || '').toLowerCase()] || 0)
+      )[0]
+    : null;
+
+  document.getElementById('graph-node-count').textContent = nodes.length;
+  document.getElementById('graph-critical-count').textContent = criticalCount;
+  document.getElementById('graph-high-risk-count').textContent = highRiskCount;
+  document.getElementById('graph-connection-count').textContent = links.length;
+  document.getElementById('graph-highest-risk-path').textContent = highestRiskNode
+    ? `${highestRiskNode.name}→${highestRiskLink ? highestRiskLink.target : '—'}`
+    : '—';
+}
+
 function applyGraphFilters() {
-  // Re-init graph with filtered nodes visible
   const canvas = document.getElementById('graph-canvas');
   if (!canvas || !canvas._init) return;
-  // Rebuild visible set
+
+  const filterByType = activeToolTypes.size !== 4;
   canvas._visibleNodes = graphNodes.filter(n => {
-    const riskMap = { '#ff2d55': 'critical', '#ffaa00': 'high', '#00c8f0': 'medium', '#00d4ff': 'medium', '#00f090': 'safe' };
-    const nr = (riskMap[n.color] || 'safe');
-    return activeRiskLevels.has(nr) || activeRiskLevels.has('safe');
+    const risk = (n.riskLabel || 'low').toLowerCase();
+    const typeAndName = `${n.type || ''} ${n.label || ''}`.toLowerCase();
+    const scopes = (n.perms || []).map(scope => scope.toLowerCase());
+    const matchesType = !filterByType || (
+      (activeToolTypes.has('ai') && /\b(ai|llm)\b/.test(typeAndName)) ||
+      (activeToolTypes.has('productivity') && typeAndName.includes('productivity')) ||
+      (activeToolTypes.has('dev') && /\b(dev|developer|development|platform)\b/.test(typeAndName)) ||
+      (activeToolTypes.has('automation') && typeAndName.includes('automation'))
+    );
+    const matchesPermission = activePerms.size === 0 || [...activePerms].some(permission => {
+      if (permission === 'admin') return scopes.some(scope => /\badmin\b|full[_ -]?access/.test(scope));
+      if (permission === 'write') return scopes.some(scope => /(?:^|[:_\s-])(write|delete|send)(?:$|[:_\s-])/.test(scope));
+      return scopes.length > 0 && scopes.every(scope => /\bread\b/.test(scope));
+    });
+    return activeRiskLevels.has(risk) && matchesType && matchesPermission;
   });
 }
 
@@ -100,19 +147,19 @@ function applyGraphFilters() {
 
 // Full graph
 const graphNodes = [
-  { id: 0, x: 0, y: 0, r: 28, color: '#00c8f0', label: 'Org Hub', risk: '—', perms: ['admin:read'], type: 'core' },
-  { id: 1, x: 0, y: 0, r: 22, color: '#ff2d55', label: 'Zapier', risk: '94 CRITICAL', perms: ['admin:all', 'write:org', 'read:users'], type: 'automation' },
-  { id: 2, x: 0, y: 0, r: 22, color: '#ff2d55', label: 'Copilot', risk: '88 CRITICAL', perms: ['repo:all', 'secrets:read'], type: 'dev' },
-  { id: 3, x: 0, y: 0, r: 20, color: '#ff2d55', label: 'Cursor AI', risk: '82 CRITICAL', perms: ['fs:read', 'env:access'], type: 'dev' },
-  { id: 4, x: 0, y: 0, r: 18, color: '#ffaa00', label: 'Notion', risk: '72 HIGH', perms: ['workspace:read', 'pages:edit'], type: 'productivity' },
-  { id: 5, x: 0, y: 0, r: 18, color: '#ffaa00', label: 'Linear', risk: '61 HIGH', perms: ['issues:write', 'teams:read'], type: 'productivity' },
-  { id: 6, x: 0, y: 0, r: 17, color: '#ffaa00', label: 'Jira', risk: '58 HIGH', perms: ['projects:write'], type: 'dev' },
-  { id: 7, x: 0, y: 0, r: 16, color: '#ffaa00', label: 'Asana', risk: '54 HIGH', perms: ['tasks:all'], type: 'productivity' },
-  { id: 8, x: 0, y: 0, r: 16, color: '#00c8f0', label: 'Vercel', risk: '42 MED', perms: ['deploy:write'], type: 'dev' },
-  { id: 9, x: 0, y: 0, r: 16, color: '#00c8f0', label: 'Figma', risk: '35 MED', perms: ['files:read', 'comments:write'], type: 'design' },
-  { id: 10, x: 0, y: 0, r: 16, color: '#00f090', label: 'Slack', risk: '38 LOW', perms: ['channels:read', 'messages:write'], type: 'comm' },
-  { id: 11, x: 0, y: 0, r: 14, color: '#00f090', label: 'Google Drive', risk: '28 LOW', perms: ['files:read'], type: 'productivity' },
-  { id: 12, x: 0, y: 0, r: 14, color: '#00f090', label: 'Loom', risk: '22 LOW', perms: ['videos:read'], type: 'productivity' },
+  { id: 0, x: 0, y: 0, r: 28, color: '#00c8f0', label: 'Org Hub', risk: '—', riskLabel: 'low', perms: ['admin:read'], type: 'core' },
+  { id: 1, x: 0, y: 0, r: 22, color: '#ff2d55', label: 'Zapier', risk: '94 CRITICAL', riskLabel: 'critical', perms: ['admin:all', 'write:org', 'read:users'], type: 'automation' },
+  { id: 2, x: 0, y: 0, r: 22, color: '#ff2d55', label: 'Copilot', risk: '88 CRITICAL', riskLabel: 'critical', perms: ['repo:all', 'secrets:read'], type: 'dev' },
+  { id: 3, x: 0, y: 0, r: 20, color: '#ff2d55', label: 'Cursor AI', risk: '82 CRITICAL', riskLabel: 'critical', perms: ['fs:read', 'env:access'], type: 'dev' },
+  { id: 4, x: 0, y: 0, r: 18, color: '#ffaa00', label: 'Notion', risk: '72 HIGH', riskLabel: 'high', perms: ['workspace:read', 'pages:edit'], type: 'productivity' },
+  { id: 5, x: 0, y: 0, r: 18, color: '#ffaa00', label: 'Linear', risk: '61 HIGH', riskLabel: 'high', perms: ['issues:write', 'teams:read'], type: 'productivity' },
+  { id: 6, x: 0, y: 0, r: 17, color: '#ffaa00', label: 'Jira', risk: '58 HIGH', riskLabel: 'high', perms: ['projects:write'], type: 'dev' },
+  { id: 7, x: 0, y: 0, r: 16, color: '#ffaa00', label: 'Asana', risk: '54 HIGH', riskLabel: 'high', perms: ['tasks:all'], type: 'productivity' },
+  { id: 8, x: 0, y: 0, r: 16, color: '#00c8f0', label: 'Vercel', risk: '42 MED', riskLabel: 'medium', perms: ['deploy:write'], type: 'dev' },
+  { id: 9, x: 0, y: 0, r: 16, color: '#00c8f0', label: 'Figma', risk: '35 MED', riskLabel: 'medium', perms: ['files:read', 'comments:write'], type: 'design' },
+  { id: 10, x: 0, y: 0, r: 16, color: '#00f090', label: 'Slack', risk: '38 LOW', riskLabel: 'low', perms: ['channels:read', 'messages:write'], type: 'comm' },
+  { id: 11, x: 0, y: 0, r: 14, color: '#00f090', label: 'Google Drive', risk: '28 LOW', riskLabel: 'low', perms: ['files:read'], type: 'productivity' },
+  { id: 12, x: 0, y: 0, r: 14, color: '#00f090', label: 'Loom', risk: '22 LOW', riskLabel: 'low', perms: ['videos:read'], type: 'productivity' },
 ];
 const graphEdges = [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7], [0, 8], [0, 9], [0, 10], [0, 11], [0, 12], [1, 4], [1, 5], [1, 10], [2, 8], [2, 3], [4, 11], [5, 6], [6, 8], [9, 11]];
 
@@ -131,12 +178,16 @@ function initGraph() {
     graphNodes[i].x = cx + R * Math.cos(a);
     graphNodes[i].y = cy + R * Math.sin(a);
   }
+  applyGraphFilters();
   const ctx = canvas.getContext('2d');
   let t = 0, hoveredNode = null;
   function draw() {
     ctx.clearRect(0, 0, W, H);
+    const visibleNodes = canvas._visibleNodes || graphNodes;
+    const visibleNodeSet = new Set(visibleNodes);
     graphEdges.forEach(([a, b]) => {
       const n1 = graphNodes[a], n2 = graphNodes[b];
+      if (!visibleNodeSet.has(n1) || !visibleNodeSet.has(n2)) return;
       ctx.beginPath();
       ctx.setLineDash([5, 6]); ctx.lineDashOffset = -t * 0.4;
       const isAlert = (n1.color === '#ff2d55' || n2.color === '#ff2d55');
@@ -145,7 +196,7 @@ function initGraph() {
       ctx.moveTo(n1.x, n1.y); ctx.lineTo(n2.x, n2.y); ctx.stroke();
     });
     ctx.setLineDash([]);
-    graphNodes.forEach(n => {
+    visibleNodes.forEach(n => {
       const glow = hoveredNode === n;
       // Outer pulse ring
       ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 8, 0, Math.PI * 2);
@@ -172,7 +223,7 @@ function initGraph() {
     const scaleX = W / rect.width, scaleY = H / rect.height;
     const cx2 = mx * scaleX, cy2 = my * scaleY;
     let found = null;
-    graphNodes.forEach(n => {
+    (canvas._visibleNodes || graphNodes).forEach(n => {
       if (Math.hypot(n.x - cx2, n.y - cy2) < n.r + 6) found = n;
     });
     hoveredNode = found;
@@ -271,21 +322,93 @@ function showToast(msg, type = 'info') {
   setTimeout(() => t.remove(), 3200);
 }
 
-function confirmRevoke(name) {
-  const ok = window.confirm(`Revoke access for "${name}"?\nThis will immediately disconnect all integrations.`);
-  if (ok) showToast(`✓ Access revoked for ${name}`, 'danger');
+async function confirmRevoke(toolId) {
+  const tool = toolsData.find(item => item.tool_id === toolId);
+  if (!tool) {
+    showToast('Tool not found', 'warning');
+    return;
+  }
+  if (tool.is_revoked) {
+    showToast(`Access for ${tool.name} is already revoked`, 'info');
+    return;
+  }
+  if (!window.confirm(`Revoke access for "${tool.name}" in this demo?\nIts active alerts will be marked resolved.`)) {
+    return;
+  }
+
+  try {
+    const result = localToolIds.has(toolId)
+      ? { resolved_alert_ids: [] }
+      : await revokeToolApi(toolId);
+    const resolvedIds = new Set(result.resolved_alert_ids || []);
+    const resolvedAt = new Date().toISOString();
+    let newlyResolvedCount = 0;
+    alertsData = alertsData.map(alert => {
+      if (!resolvedIds.has(alert.alert_id) || alert.is_resolved) return alert;
+      newlyResolvedCount++;
+      return { ...alert, is_resolved: true, resolved_at: resolvedAt };
+    });
+    tool.is_revoked = true;
+    renderTools();
+    renderTopRiskyTools();
+    renderAlerts();
+    showToast(
+      `Access revoked for ${tool.name}; ${newlyResolvedCount} alert(s) moved to Resolved`,
+      'success'
+    );
+  } catch (err) {
+    showToast(`Error revoking ${tool.name}: ${err.message}`, 'error');
+    console.error(err);
+  }
 }
 
-function openReview(name) {
-  showToast(`Opening review for ${name}…`, 'info');
+function openReview(toolId) {
+  const tool = toolsData.find(item => item.tool_id === toolId);
+  if (!tool) {
+    showToast('Tool details are unavailable', 'warning');
+    return;
+  }
+
+  const relatedAlerts = alertsData.filter(
+    alert => (alert.tool_name || '').toLowerCase() === tool.name.toLowerCase()
+  );
+  const activeAlerts = relatedAlerts.filter(alert => !alert.is_resolved);
+  const lastActive = tool.last_active ? new Date(tool.last_active) : null;
+  const lastActiveText = lastActive && !Number.isNaN(lastActive.getTime())
+    ? lastActive.toLocaleString()
+    : 'Not available';
+  const relatedAlertsText = relatedAlerts.length
+    ? relatedAlerts.map(alert => `${alert.severity}: ${alert.title} (${alert.is_resolved ? 'resolved' : 'open'})`).join('; ')
+    : 'No related alerts';
+
+  showToolDetails(
+    'TOOL ACCESS REVIEW',
+    tool.name,
+    `<span class="risk-badge ${(tool.risk_label || 'low').toLowerCase()}">RISK ${escapeHtml(tool.risk_score)} · ${escapeHtml(tool.risk_label || 'Unknown')}</span>
+     <span class="meta-chip">${tool.is_revoked ? 'REVOKED' : 'CONNECTED'}</span>`,
+    tool.is_revoked
+      ? 'Access has been revoked in this demo. Review the recorded permissions and related alerts below.'
+      : "Review this tool's access, risk, and related alerts before deciding whether to revoke it.",
+    [
+      ['Tool ID', tool.tool_id],
+      ['Category', tool.category || 'Not specified'],
+      ['Access status', tool.is_revoked ? 'Revoked' : 'Connected'],
+      ['Risk score', `${tool.risk_score} / 100 (${tool.risk_label})`],
+      ['Last active', lastActiveText],
+      ['OAuth scopes', Array.isArray(tool.oauth_scopes) && tool.oauth_scopes.length ? tool.oauth_scopes.join(', ') : 'Not available'],
+      ['Connected systems', Array.isArray(tool.connected_systems) && tool.connected_systems.length ? tool.connected_systems.join(', ') : 'Not available'],
+      [`Related alerts (${activeAlerts.length} active)`, relatedAlertsText],
+    ]
+  );
 }
 
 function runSimulation() {
   const tool = document.getElementById('breach-tool').value;
+  const attackVector = document.getElementById('breach-vector').value;
   if (!tool) { showToast('Please select a tool', 'warning'); return; }
   const btn = document.querySelector('.sim-ctrl .btn-danger');
   if (btn) { btn.textContent = '⏳ Running…'; btn.disabled = true; }
-  simulateBreach(tool).then(result => {
+  simulateBreach(tool, attackVector).then(result => {
     if (btn) { btn.textContent = '▶ Simulate Breach'; btn.disabled = false; }
     if (!result) return;
     const affSys = result.affected_systems || [];
@@ -336,17 +459,15 @@ function filterAlerts(type, el) {
 }
 
 function resolveAlert(alertId) {
-  resolveAlertApi(alertId).then(updatedStats => {
+  resolveAlertApi(alertId).then(() => {
     // Update local alert state
     const a = alertsData.find(x => x.alert_id === alertId);
-    if (a) { a.is_resolved = true; }
+    if (a) {
+      a.is_resolved = true;
+      a.resolved_at = new Date().toISOString();
+    }
     showToast(`✓ Alert ${alertId} marked resolved`, 'success');
     renderAlerts();
-    // Update dashboard stats with new counts
-    if (updatedStats) {
-      dashboardData = updatedStats;
-      renderDashboard();
-    }
   }).catch(err => {
     showToast(`Error resolving alert: ${err.message}`, 'error');
   });
@@ -354,12 +475,109 @@ function resolveAlert(alertId) {
 
 function investigateAlert(alertId) {
   const a = alertsData.find(x => x.alert_id === alertId);
-  showToast(`🔍 Investigating: ${a ? a.title : 'Alert ' + alertId}`, 'info');
+  if (!a) {
+    showToast(`Alert ${alertId} was not found`, 'warning');
+    return;
+  }
+
+  const tool = toolsData.find(
+    item => (item.name || '').toLowerCase() === (a.tool_name || '').toLowerCase()
+  );
+  const severity = (a.severity || 'Unknown').toLowerCase();
+  const resolved = Boolean(a.is_resolved);
+  const createdAt = a.created_at ? new Date(a.created_at) : null;
+  const createdAtText = createdAt && !Number.isNaN(createdAt.getTime())
+    ? createdAt.toLocaleString()
+    : 'Not available';
+  const detailRows = [
+    ['Alert ID', a.alert_id],
+    ['Alert type', a.type || 'Not specified'],
+    ['Status', resolved ? 'Resolved' : 'Open'],
+    ['Detected', createdAtText],
+    ['Tool category', tool ? tool.category : 'Tool details unavailable'],
+    ['Risk score', tool ? `${tool.risk_score} / 100 (${tool.risk_label})` : 'Not available'],
+    ['Connected systems', tool && Array.isArray(tool.connected_systems) && tool.connected_systems.length ? tool.connected_systems.join(', ') : 'Not available'],
+    ['OAuth scopes', tool && Array.isArray(tool.oauth_scopes) && tool.oauth_scopes.length ? tool.oauth_scopes.join(', ') : 'Not available'],
+  ];
+
+  showToolDetails(
+    'ALERT INVESTIGATION',
+    a.title || 'Alert details',
+    `<span class="sev-badge ${resolved ? 'resolved' : severity}">${resolved ? 'RESOLVED' : escapeHtml(a.severity || 'UNKNOWN')}</span>
+     <span class="meta-chip">${escapeHtml(a.tool_name || 'Unknown tool')}</span>`,
+    a.description || 'No description is available for this alert.',
+    detailRows
+  );
+}
+
+function showToolDetails(eyebrow, title, badgesHtml, description, detailRows) {
+  const modal = document.getElementById('alert-investigation-modal');
+  document.getElementById('investigation-eyebrow').textContent = eyebrow;
+  document.getElementById('investigation-title').textContent = title;
+  document.getElementById('investigation-description').textContent = description;
+  document.getElementById('investigation-badges').innerHTML = badgesHtml;
+  document.getElementById('investigation-details').innerHTML = detailRows.map(([label, value]) => `
+    <div class="investigation-detail">
+      <div class="investigation-detail-label">${escapeHtml(label)}</div>
+      <div class="investigation-detail-value">${escapeHtml(value)}</div>
+    </div>
+  `).join('');
+  investigationPreviousFocus = document.activeElement;
+  modal.style.display = 'flex';
+  modal.setAttribute('aria-hidden', 'false');
+  document.getElementById('close-investigation').focus();
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
+let investigationPreviousFocus = null;
+function closeInvestigation() {
+  const modal = document.getElementById('alert-investigation-modal');
+  modal.style.display = 'none';
+  modal.setAttribute('aria-hidden', 'true');
+  if (investigationPreviousFocus && investigationPreviousFocus.isConnected) {
+    investigationPreviousFocus.focus();
+  }
 }
 
 function renderAlerts() {
   const list = document.getElementById('alerts-list');
   if (!list) return;
+  const alertCounts = {
+    all: alertsData.length,
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    resolved: alertsData.filter(a => a.is_resolved).length,
+  };
+  alertsData.forEach(a => {
+    if (a.is_resolved) return;
+    const severity = (a.severity || '').toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(alertCounts, severity)) {
+      alertCounts[severity]++;
+    }
+  });
+  document.querySelectorAll('.filter-tab[data-alert-filter]').forEach(tab => {
+    const filter = tab.dataset.alertFilter;
+    const label = tab.textContent.replace(/\s*\(\d+\)$/, '');
+    tab.textContent = `${label} (${alertCounts[filter]})`;
+  });
+  document.getElementById('dashboard-active-alerts').textContent =
+    String(alertCounts.critical + alertCounts.high + alertCounts.medium + alertCounts.low);
+  document.getElementById('dashboard-resolved-alerts').textContent =
+    `${alertCounts.resolved} resolved`;
+  renderDashboardMetrics(alertCounts);
+  renderDashboardAlerts();
+
   const filtered = alertsData.filter(a => {
     const sev = (a.severity || '').toLowerCase();
     const resolved = a.is_resolved || false;
@@ -395,6 +613,130 @@ function renderAlerts() {
   }).join('');
 }
 
+function renderDashboardMetrics() {
+  const connectedTools = toolsData.filter(tool => !tool.is_revoked);
+  const revokedCount = toolsData.length - connectedTools.length;
+  const toolSummary = `${connectedTools.length} connected · ${revokedCount} revoked · ${toolsData.length} total`;
+  const severityWeights = { critical: 8, high: 5, medium: 3, low: 1 };
+  const getAlertWeight = alert => severityWeights[(alert.severity || '').toLowerCase()] || 0;
+  const totalAlertWeight = alertsData.reduce((total, alert) => total + getAlertWeight(alert), 0);
+  const activeAlertWeight = alertsData.reduce(
+    (total, alert) => total + (alert.is_resolved ? 0 : getAlertWeight(alert)),
+    0
+  );
+  const alertPressure = totalAlertWeight ? (activeAlertWeight / totalAlertWeight) * 100 : 0;
+  const averageToolRisk = connectedTools.length
+    ? connectedTools.reduce((total, tool) => total + (Number(tool.risk_score) || 0), 0) / connectedTools.length
+    : 0;
+  const riskScore = Math.max(0, Math.min(100, Math.round(averageToolRisk * 0.4 + alertPressure * 0.6)));
+
+  const criticalAlertToolNames = new Set(
+    alertsData
+      .filter(alert => (alert.severity || '').toLowerCase() === 'critical')
+      .map(alert => (alert.tool_name || '').toLowerCase())
+  );
+  const activeCriticalToolNames = new Set(
+    alertsData
+      .filter(alert => !alert.is_resolved && (alert.severity || '').toLowerCase() === 'critical')
+      .map(alert => (alert.tool_name || '').toLowerCase())
+  );
+  const criticalToolCount = connectedTools.filter(tool => {
+    const name = (tool.name || '').toLowerCase();
+    return activeCriticalToolNames.has(name) ||
+      ((Number(tool.risk_score) || 0) >= 80 && !criticalAlertToolNames.has(name));
+  }).length;
+  const resolvedCriticalCount = alertsData.filter(
+    alert => alert.is_resolved && (alert.severity || '').toLowerCase() === 'critical'
+  ).length;
+  const connectedSystems = new Set();
+  connectedTools.forEach(tool => {
+    if (Array.isArray(tool.connected_systems)) {
+      tool.connected_systems.forEach(system => connectedSystems.add(system));
+    }
+  });
+
+  document.getElementById('dashboard-connected-tools').textContent = String(connectedTools.length);
+  document.getElementById('dashboard-revoked-tools').textContent =
+    `${revokedCount} revoked · ${toolsData.length} total`;
+  document.getElementById('alerts-tool-counts').textContent = toolSummary;
+  document.getElementById('tools-tool-counts').textContent = toolSummary;
+  document.getElementById('dashboard-critical-tools').textContent = String(criticalToolCount);
+  document.getElementById('dashboard-critical-resolved').textContent =
+    `${resolvedCriticalCount} critical alerts resolved`;
+  document.getElementById('dashboard-systems-protected').textContent = String(connectedSystems.size);
+
+  const scoreElement = document.getElementById('dashboard-risk-score');
+  const riskArc = document.getElementById('dashboard-risk-arc');
+  const riskLabel = document.getElementById('dashboard-risk-label');
+  const riskTrend = document.getElementById('dashboard-risk-trend');
+  const riskClass = riskScore >= 80 ? 'critical' : riskScore >= 60 ? 'high' : riskScore >= 40 ? 'medium' : 'low';
+  const riskColors = { critical: '#ff2d55', high: '#ff2d55', medium: '#ffaa00', low: '#00f090' };
+  const riskNames = { critical: 'Critical Risk', high: 'High Risk', medium: 'Moderate Risk', low: 'Low Risk' };
+
+  scoreElement.textContent = String(riskScore);
+  scoreElement.setAttribute('fill', riskColors[riskClass]);
+  const arcLength = riskArc.getTotalLength();
+  riskArc.setAttribute('stroke-dasharray', `${arcLength * riskScore / 100} ${arcLength}`);
+  riskLabel.className = `gauge-tag ${riskClass}`;
+  riskLabel.textContent = `⚠ ${riskNames[riskClass]}`;
+
+  if (lastOrgRiskScore === null) {
+    riskTrend.textContent = 'Weighted tools and active alerts';
+  } else if (riskScore > lastOrgRiskScore) {
+    riskTrend.textContent = `↑ ${riskScore - lastOrgRiskScore} since last update`;
+  } else if (riskScore < lastOrgRiskScore) {
+    riskTrend.textContent = `↓ ${lastOrgRiskScore - riskScore} since last update`;
+  } else {
+    riskTrend.textContent = 'No risk score change';
+  }
+  lastOrgRiskScore = riskScore;
+}
+
+function renderDashboardAlerts() {
+  const list = document.getElementById('dashboard-recent-alerts');
+  const countBadge = document.getElementById('dashboard-recent-alerts-count');
+  if (!list || !countBadge) return;
+
+  const activeCount = alertsData.filter(alert => !alert.is_resolved).length;
+  countBadge.textContent = `${activeCount} Active`;
+  countBadge.classList.toggle('red', activeCount > 0);
+  countBadge.classList.toggle('cyan', activeCount === 0);
+
+  const recentAlerts = alertsData.slice().sort((a, b) => {
+    const timestamp = alert => {
+      const date = new Date(alert.resolved_at || alert.created_at || 0);
+      return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+    };
+    return timestamp(b) - timestamp(a);
+  }).slice(0, 5);
+
+  if (!recentAlerts.length) {
+    list.innerHTML = '<div class="dashboard-alert-empty">No alerts to display</div>';
+    return;
+  }
+
+  list.innerHTML = recentAlerts.map(alert => {
+    const resolved = Boolean(alert.is_resolved);
+    const severity = (alert.severity || 'low').toLowerCase();
+    const indicator = resolved ? 'resolved' : severity;
+    const status = resolved ? 'RESOLVED' : severity.toUpperCase();
+    const occurredAt = alert.resolved_at || alert.created_at;
+    const date = occurredAt ? new Date(occurredAt) : null;
+    const timestamp = date && !Number.isNaN(date.getTime())
+      ? date.toLocaleString()
+      : 'Time unavailable';
+
+    return `
+      <div class="alert-item">
+        <div class="alert-sev ${indicator}"></div>
+        <div>
+          <div class="alert-title">${escapeHtml(alert.tool_name || 'Unknown tool')} — ${escapeHtml(alert.title || 'Security alert')}</div>
+          <div class="alert-meta">${status} · ${escapeHtml(timestamp)}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
 // Tools data - will be loaded from API
 
 
@@ -408,8 +750,49 @@ function filterTools(q) {
 
 const TOOL_ICONS = { AI: '🤖', Developer: '💻', Productivity: '📝', Communications: '💬', Design: '🎨', Platform: '⚡', Development: '🔧' };
 
+function renderTopRiskyTools() {
+  const body = document.getElementById('top-risky-tools');
+  if (!body) return;
+  const topTools = toolsData
+    .filter(tool => !tool.is_revoked)
+    .sort((a, b) => b.risk_score - a.risk_score)
+    .slice(0, 5);
+
+  if (!topTools.length) {
+    body.innerHTML = '<tr><td colspan="5">No tools connected</td></tr>';
+    return;
+  }
+
+  body.innerHTML = topTools.map(tool => {
+    const score = Math.max(0, Math.min(Number(tool.risk_score) || 0, 100));
+    const riskBand = score >= 60 ? 'high' : score >= 40 ? 'medium' : 'low';
+    const icon = TOOL_ICONS[tool.category] || '⚙️';
+    const scopes = Array.isArray(tool.oauth_scopes) ? tool.oauth_scopes.join(' · ') : '';
+    const systems = Array.isArray(tool.connected_systems) ? tool.connected_systems.length : 0;
+    let action;
+    if (tool.is_revoked) {
+      action = '<span class="tool-revoked-label">Revoked</span>';
+    } else if (score >= 80) {
+      action = `<button class="btn btn-danger" onclick="confirmRevoke('${escapeHtml(tool.tool_id)}')">Revoke</button>`;
+    } else {
+      action = `<button class="btn btn-ghost" onclick="openReview('${escapeHtml(tool.tool_id)}')">Review</button>`;
+    }
+
+    return `
+      <tr>
+        <td><div class="tool-name-cell"><div class="tool-icon" style="background:rgba(0,200,240,0.1)">${icon}</div>${escapeHtml(tool.name)}</div></td>
+        <td><span class="scope-badge">${escapeHtml(scopes || 'No scopes')}</span></td>
+        <td><div class="risk-bar-wrap"><div class="risk-bar ${riskBand}" style="width:${score}%"></div></div>
+          <span class="risk-score-label ${riskBand}">${score}</span></td>
+        <td><span class="connection-count">${systems} systems</span></td>
+        <td>${action}</td>
+      </tr>`;
+  }).join('');
+}
+
 function renderTools() {
   const grid = document.getElementById('tools-grid');
+  renderTopRiskyTools();
   if (!grid) return;
   if (!toolsData.length) {
     grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:48px;color:var(--text3);font-family:var(--mono);font-size:12px;">No tools connected</div>`;
@@ -437,8 +820,10 @@ function renderTools() {
       </div>
       <div class="tool-scopes" style="font-family:var(--mono);font-size:10px;color:var(--text3);margin-bottom:12px;">${scopes}</div>
       <div class="tool-footer">
-        <button class="btn btn-ghost" onclick="showPage('graph')">View Details</button>
-        <button class="btn btn-danger" onclick="confirmRevoke('${name}')">Revoke</button>
+        <button class="btn btn-ghost" onclick="openReview('${escapeHtml(t.tool_id)}')">Review</button>
+        ${t.is_revoked
+          ? '<button class="btn btn-ghost" disabled>Revoked</button>'
+          : `<button class="btn btn-danger" onclick="confirmRevoke('${escapeHtml(t.tool_id)}')">Revoke</button>`}
       </div>
     </div>`;
   }).join('');
@@ -447,6 +832,8 @@ function renderTools() {
 // Initialize - Load data from backend
 async function initializeApp() {
   try {
+    await resetDemo();
+
     // Load tools
     const tools = await getTools();
     if (Array.isArray(tools)) {
@@ -465,6 +852,7 @@ async function initializeApp() {
     const graph = await getGraph();
     if (graph) {
       graphData = graph;
+      updateGraphStats(graph);
       // Update graph nodes with real data if available
       if (graph.nodes && Array.isArray(graph.nodes)) {
         graphNodes.length = 0;
@@ -483,7 +871,8 @@ async function initializeApp() {
             color: RISK_COLORS[node.risk_label] || "#cccccc",
             label: node.name,
             risk: `${node.risk_score} ${node.risk_label}`,
-            perms: node.permissions || [],
+            riskLabel: node.risk_label,
+            perms: node.permissions || (toolsData.find(tool => tool.tool_id === node.id) || {}).oauth_scopes || [],
             type: node.category,
           });
         });
@@ -497,6 +886,7 @@ async function initializeApp() {
             }
           });
         }
+        applyGraphFilters();
       }
     }
 
@@ -515,6 +905,7 @@ async function initializeApp() {
     }
   } catch (err) {
     console.error('Error initializing app:', err);
+    showToast(`Error initializing demo: ${err.message}`, 'error');
   }
 
   // Canvas setup
@@ -562,10 +953,13 @@ function submitAddTool() {
     risk_score: score,
     risk_label: label,
     last_active: new Date().toISOString(),
+    is_revoked: false,
   };
 
+  localToolIds.add(newTool.tool_id);
   toolsData.unshift(newTool);
   renderTools();
+  renderDashboardMetrics();
   closeAddToolModal();
   showToast(`✓ ${name} connected successfully`, 'success');
 }
@@ -573,6 +967,18 @@ function submitAddTool() {
 // Close modal on backdrop click
 document.getElementById('add-tool-modal').addEventListener('click', e => {
   if (e.target === document.getElementById('add-tool-modal')) closeAddToolModal();
+});
+
+document.getElementById('close-investigation').addEventListener('click', closeInvestigation);
+document.getElementById('done-investigation').addEventListener('click', closeInvestigation);
+document.getElementById('alert-investigation-modal').addEventListener('click', e => {
+  if (e.target === document.getElementById('alert-investigation-modal')) closeInvestigation();
+});
+document.addEventListener('keydown', e => {
+  const modal = document.getElementById('alert-investigation-modal');
+  if (e.key === 'Escape' && modal.getAttribute('aria-hidden') === 'false') {
+    closeInvestigation();
+  }
 });
 
 // Expose functions to window so inline onclick handlers work with type="module"

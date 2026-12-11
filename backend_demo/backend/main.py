@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -19,6 +21,7 @@ simulator = BreachSimulator()
 
 # In-memory alert state (in production, this would be a database)
 alert_states = {alert["alert_id"]: {"is_resolved": alert.get("is_resolved", False)} for alert in ALERTS}
+revoked_tool_ids: set[str] = set()
 
 RISK_COLORS = {
     "Critical": "#ff3366",
@@ -55,10 +58,29 @@ def get_dashboard_stats():
 
 class SimulateRequest(BaseModel):
     trigger_tool_id: str
+    attack_vector: Literal[
+        "oauth_redirect",
+        "scope_elevation",
+        "refresh_token_reuse",
+        "supply_chain_injection",
+    ] = "refresh_token_reuse"
 
 
 @app.get("/api/dashboard")
 def get_dashboard():
+    return get_dashboard_stats()
+
+
+@app.post("/api/demo/reset")
+def reset_demo():
+    alert_states.clear()
+    alert_states.update(
+        {
+            alert["alert_id"]: {"is_resolved": alert.get("is_resolved", False)}
+            for alert in ALERTS
+        }
+    )
+    revoked_tool_ids.clear()
     return get_dashboard_stats()
 
 
@@ -70,8 +92,30 @@ def get_tools():
         updated_tool = tool.copy()
         updated_tool["risk_score"] = risk_score
         updated_tool["risk_label"] = risk_label
+        updated_tool["is_revoked"] = tool["tool_id"] in revoked_tool_ids
         tools_with_scores.append(updated_tool)
     return tools_with_scores
+
+
+@app.post("/api/tools/{tool_id}/revoke")
+def revoke_tool(tool_id: str):
+    tool = next((item for item in TOOLS if item["tool_id"] == tool_id), None)
+    if not tool:
+        raise HTTPException(status_code=404, detail="Tool not found")
+
+    revoked_tool_ids.add(tool_id)
+    resolved_alert_ids = []
+    for alert in ALERTS:
+        if alert.get("tool_name", "").casefold() == tool["name"].casefold():
+            alert_states[alert["alert_id"]] = {"is_resolved": True}
+            resolved_alert_ids.append(alert["alert_id"])
+
+    return {
+        "tool_id": tool_id,
+        "is_revoked": True,
+        "resolved_alert_ids": resolved_alert_ids,
+        "dashboard": get_dashboard_stats(),
+    }
 
 
 @app.get("/api/graph")
@@ -136,7 +180,7 @@ def simulate_breach(request: SimulateRequest):
     trigger_tool_id = request.trigger_tool_id
     if not any(tool["tool_id"] == trigger_tool_id for tool in TOOLS):
         raise HTTPException(status_code=404, detail="Trigger tool not found")
-    result = simulator.simulate(TOOLS, CONNECTIONS, trigger_tool_id)
+    result = simulator.simulate(TOOLS, CONNECTIONS, trigger_tool_id, request.attack_vector)
     return result
 
 

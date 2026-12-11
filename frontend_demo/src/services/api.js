@@ -13,6 +13,13 @@ export async function getDashboard() {
   return handleResponse(response);
 }
 
+export async function resetDemo() {
+  const response = await fetch(`${BASE_URL}/api/demo/reset`, {
+    method: "POST",
+  });
+  return handleResponse(response);
+}
+
 export async function getTools() {
   const response = await fetch(`${BASE_URL}/api/tools`);
   return handleResponse(response);
@@ -39,13 +46,20 @@ export async function resolveAlert(alertId) {
   return handleResponse(response);
 }
 
-export async function simulateBreach(triggerToolId) {
+export async function revokeTool(toolId) {
+  const response = await fetch(`${BASE_URL}/api/tools/${encodeURIComponent(toolId)}/revoke`, {
+    method: "POST",
+  });
+  return handleResponse(response);
+}
+
+export async function simulateBreach(triggerToolId, attackVector) {
   const response = await fetch(`${BASE_URL}/api/simulate`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ trigger_tool_id: triggerToolId }),
+    body: JSON.stringify({ trigger_tool_id: triggerToolId, attack_vector: attackVector }),
   });
   return handleResponse(response);
 }
